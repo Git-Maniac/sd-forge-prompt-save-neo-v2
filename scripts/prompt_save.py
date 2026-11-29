@@ -320,10 +320,14 @@ def fill_add_dialog(prompt, negative_prompt, gallery_images, index, generation_i
 
     folder = folder_below(search_text)
 
+    # The name starts with the folder of the search box ("Blasian/"), so only the name must be typed.
+    # Without a folder there is no default name.
+    default_name = folder + "/" if folder else None
+
     return (
         show_element(),  # add_box: show the dialog
-        # add_name: the existing names can be picked, a new name can be typed; default is no name
-        gr.update(choices=existing_prompt_names(), value=None),
+        # add_name: the existing names can be picked, a new name can be typed
+        gr.update(choices=existing_prompt_names(), value=default_name),
         prompt,
         negative_prompt,
         "",  # add_description: always empty
@@ -380,7 +384,7 @@ class PromptSaveUserMetadataEditor(UserMetadataEditor):
         with gr.Row():
             with gr.Column(scale=2):
                 self.edit_name = gr.HTML(elem_classes="extra-network-name")
-                self.edit_description = gr.Textbox(label="Description", lines=1.05, max_lines=4)
+                self.edit_description = gr.Textbox(label="Description", lines=1, max_lines=4)
                 self.html_filedata = gr.HTML(elem_classes="prompt-save-filedata")
 
                 self.create_extra_default_items_in_left_column()
@@ -431,7 +435,7 @@ class PromptSaveUserMetadataEditor(UserMetadataEditor):
                 table.append((label, value))
         return table
 
-    def put_values_into_components(self, name):
+    def put_values_into_components(self, name):  # type: ignore
         # Fills the dialog when it opens. The returned values go to viewed_components in create_editor().
         user_metadata = self.get_user_metadata(name)
         values = list(super().put_values_into_components(name))
@@ -490,7 +494,7 @@ class PromptSaveUserMetadataEditor(UserMetadataEditor):
         self.edit_geninfo = gr.Textbox(visible=False)  # hidden: text for the "Send to" buttons
         self.edit_image = gr.Image(type="pil", visible=False)  # hidden: image for the "Send to" buttons
 
-        self.button_cancel.click(fn=None, _js="closePopup")
+        self.button_cancel.click(fn=None, _js="closePopup")  # type: ignore
 
     def delete_prompt(self, name):
         # Deletes a card. Nothing is really deleted: the files are renamed to <name>_old_<timestamp>.<ext>.bak
@@ -541,14 +545,14 @@ class PromptSaveUserMetadataEditor(UserMetadataEditor):
         ]
 
         # The "Edit metadata" button of a card: fill the dialog, then show it
-        self.button_edit.click(
+        self.button_edit.click(  # type: ignore
             fn=self.put_values_into_components,
             inputs=[self.edit_name_input],
             outputs=viewed_components,
         ).then(
             fn=self.show_dialog,
             inputs=[],
-            outputs=[self.box, self.delete_confirm],
+            outputs=[self.box, self.delete_confirm],  # type: ignore
         )
 
         # Save: writes the fields, closes the dialog and refreshes the card
@@ -571,7 +575,7 @@ class PromptSaveUserMetadataEditor(UserMetadataEditor):
             outputs=[],
         ).then(
             fn=None,
-            _js=f"function(){{ closePopup(); document.getElementById('{self.refresh_button_id()}').click(); }}",
+            _js=f"function(){{ closePopup(); document.getElementById('{self.refresh_button_id()}').click(); }}",  # type: ignore
         )
 
     def connect_send_button(self, button, target_tab):
@@ -595,7 +599,7 @@ class PromptSaveUserMetadataEditor(UserMetadataEditor):
         # Hidden buttons: the visible buttons in the controls bar click them (see create_html)
         self.btn_open_add_prompt = gr.Button(visible=False, elem_id=f"{prefix}_add_prompt_btn")
         self.btn_open_folder = gr.Button(visible=False, elem_id=f"{prefix}_open_folder_btn")
-        self.btn_open_folder.click(fn=open_prompts_folder, inputs=[], outputs=[], show_progress=False)
+        self.btn_open_folder.click(fn=open_prompts_folder, inputs=[], outputs=[], show_progress="hidden")
 
         # The "Save New Prompt" dialog
         with gr.Group(visible=False, elem_id=f"{prefix}_add_prompt_modal", elem_classes="edit-user-metadata") as add_box:
@@ -643,7 +647,7 @@ class PromptSaveUserMetadataEditor(UserMetadataEditor):
         read_search_box = f"(gradioApp().querySelector('#{prefix}_extra_search') || {{}}).value || ''"
         self.btn_open_add_prompt.click(
             fn=fill_add_dialog,
-            _js=f"(p, n, g, i, gi, s, ...rest) => [p, n, g, selected_gallery_index(), gi, {read_search_box}, ...rest]",
+            _js=f"(p, n, g, i, gi, s, ...rest) => [p, n, g, selected_gallery_index(), gi, {read_search_box}, ...rest]",  # type: ignore
             inputs=[
                 prompt_components[f"{self.tabname}_prompt"],
                 prompt_components[f"{self.tabname}_neg_prompt"],
@@ -658,7 +662,7 @@ class PromptSaveUserMetadataEditor(UserMetadataEditor):
             ],
         )
 
-        self.add_cancel.click(fn=hide_element, outputs=[self.add_box]).then(fn=None, _js="closePopup")
+        self.add_cancel.click(fn=hide_element, outputs=[self.add_box]).then(fn=None, _js="closePopup")  # type: ignore
 
         # "Save" and "Yes" (overwrite) do the same, only with a different function
         self.connect_save_button(self.add_save, save_prompt)
