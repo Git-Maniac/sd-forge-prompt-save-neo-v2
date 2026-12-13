@@ -99,35 +99,6 @@ def open_prompts_folder():
 
 
 # ----------------------------------------------------------------------------------------------
-# CSS for the hover overlay, the folder button and the edit dialog
-# ----------------------------------------------------------------------------------------------
-
-OVERLAY_CSS = """<style>
-.prompt-save-overlay { display: none; position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 0; overflow: auto; padding: 0.5em; font-size: 0.85em; white-space: pre-wrap; color: #fff; background: rgba(0, 0, 0, 0.85); }
-.card:hover > .prompt-save-overlay { display: block; }
-/* Edit dialog: label "Prompt" on the left, the narrow "+" button at the right end of the line */
-.prompt-save-label-row { gap: 0.4em !important; flex-wrap: nowrap !important; align-items: center !important; }
-.prompt-save-label-row > * { min-width: 0 !important; }
-.prompt-save-label-row > :first-child { flex: 1 1 auto !important; }
-.prompt-save-label-row > :last-child { flex: 0 0 auto !important; width: auto !important; }
-.prompt-save-image-row { justify-content: flex-end !important; }
-.prompt-save-image-row > * { flex: 0 0 auto !important; min-width: 0 !important; width: auto !important; }
-.prompt-save-plus { padding: 0 0.5em !important; line-height: 1.2 !important; }
-/* Edit dialog: the overlay is positioned inside the preview card (scrolling and clicking work on the overlay itself) */
-.standalone-card-preview { position: relative; }
-/* Open-folder button in the controls bar, same size and look as the one of the LoRA/Checkpoints tabs (30 x 30 px) */
-.prompt-save-open-folder { flex: 0 0 auto; align-self: center; display: inline-flex; align-items: center; justify-content: center; width: 30px; min-width: 30px; max-width: 30px; height: 30px; padding: 0; margin: 0 6px 0 0; font-size: 14px; line-height: 1; cursor: pointer; color: var(--button-secondary-text-color, var(--body-text-color)); background: var(--button-secondary-background-fill, var(--background-fill-secondary)); border: 1px solid var(--button-secondary-border-color, var(--border-color-primary)); border-radius: var(--button-small-radius, var(--radius-md, 6px)); box-shadow: var(--button-shadow, none); transition: background 0.15s ease, border-color 0.15s ease; }
-.prompt-save-open-folder:hover { background: var(--button-secondary-background-fill-hover, var(--background-fill-primary)); border-color: var(--button-secondary-border-color-hover, var(--border-color-accent, var(--border-color-primary))); }
-.prompt-save-open-folder:active { filter: brightness(0.92); }
-/* Edit dialog: the file table sits vertically centered in the free space of the left column (next to the preview) */
-.edit-user-metadata .row:has(.prompt-save-filedata) { align-items: stretch !important; }
-.edit-user-metadata .prompt-save-filedata { margin-top: auto !important; margin-bottom: auto !important; flex-grow: 0 !important; }
-/* The CivitAI Browser extension adds its model-info button to every card, which makes no sense for prompts */
-.card:has(> .prompt-save-overlay) .goto-civitbrowser { display: none !important; }
-</style>"""
-
-
-# ----------------------------------------------------------------------------------------------
 # Small helper functions
 # ----------------------------------------------------------------------------------------------
 
@@ -392,7 +363,7 @@ class PromptSaveUserMetadataEditor(UserMetadataEditor):
         return f"{self.tabname}_{self.page.extra_networks_tabname}_extra_refresh_internal"
 
     def create_default_editor_elems(self):
-        # Same layout as in the base class; the only difference is the css class of the table (see OVERLAY_CSS)
+        # Same layout as in the base class; the only difference is the css class of the table (see style.css)
         with gr.Row():
             with gr.Column(scale=2):
                 self.edit_name = gr.HTML(elem_classes="extra-network-name")
@@ -821,7 +792,7 @@ class ExtraNetworksPagePromptSave(ui_extra_networks.ExtraNetworksPage):
             f'<div id="{prefix}_extra_refresh"',
             add_button + f'\n        <div id="{prefix}_extra_refresh"',
         )
-        return OVERLAY_CSS + error_html + page_html
+        return error_html + page_html
 
     def create_item_html(self, tabname, item, template=None):
         # The HTML of one card.
