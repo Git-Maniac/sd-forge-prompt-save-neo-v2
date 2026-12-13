@@ -105,6 +105,14 @@ def open_prompts_folder():
 OVERLAY_CSS = """<style>
 .prompt-save-overlay { display: none; position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 0; overflow: auto; padding: 0.5em; font-size: 0.85em; white-space: pre-wrap; color: #fff; background: rgba(0, 0, 0, 0.85); }
 .card:hover > .prompt-save-overlay { display: block; }
+/* Edit dialog: label "Prompt" on the left, the narrow "+" button at the right end of the line */
+.prompt-save-label-row { gap: 0.4em !important; flex-wrap: nowrap !important; align-items: center !important; }
+.prompt-save-label-row > * { min-width: 0 !important; }
+.prompt-save-label-row > :first-child { flex: 1 1 auto !important; }
+.prompt-save-label-row > :last-child { flex: 0 0 auto !important; width: auto !important; }
+.prompt-save-image-row { justify-content: flex-end !important; }
+.prompt-save-image-row > * { flex: 0 0 auto !important; min-width: 0 !important; width: auto !important; }
+.prompt-save-plus { padding: 0 0.5em !important; line-height: 1.2 !important; }
 /* Edit dialog: the overlay is positioned inside the preview card (scrolling and clicking work on the overlay itself) */
 .standalone-card-preview { position: relative; }
 /* Open-folder button in the controls bar, same size and look as the one of the LoRA/Checkpoints tabs (30 x 30 px) */
@@ -251,12 +259,16 @@ def header_settings_lines():
     for module in modules:
         module_names.append(os.path.basename(str(module)))
 
+    # Only the name of the checkpoint, without the folder ("sub\\model.safetensors" -> "model.safetensors").
+    # Both kinds of slashes are handled, because the name may use either of them.
+    checkpoint_name = str(opts.sd_model_checkpoint).replace("\\", "/").split("/")[-1]
+
     return [
+        f"Checkpoint: {checkpoint_name}",
         f"UI Preset: {opts.forge_preset}",
         f"VAE / Text Encoder: {', '.join(module_names)}",
         f"Diffusion in Low Bits: {opts.forge_unet_storage_dtype}",
         f"Clip Skip: {opts.CLIP_stop_at_last_layers}",
-        f"Checkpoint: {opts.sd_model_checkpoint}",
     ]
 
 
@@ -390,6 +402,9 @@ class PromptSaveUserMetadataEditor(UserMetadataEditor):
                 self.create_extra_default_items_in_left_column()
 
             with gr.Column(scale=1, min_width=0):
+                # The "+" above the image (top right): takes the selected image of the txt2img / img2img gallery
+                with gr.Row(elem_classes="prompt-save-image-row"):
+                    self.edit_image_take = gr.Button("+", size="sm", min_width=0, elem_classes="prompt-save-plus")
                 self.html_preview = gr.HTML()
 
     def get_card_html(self, name):
@@ -456,7 +471,35 @@ class PromptSaveUserMetadataEditor(UserMetadataEditor):
             user_metadata.get("negative_prompt", ""),
             geninfo,
             image,
+            "",  # html_status: an old message (e.g. "no image in the gallery") must not stay when the dialog opens again
         ]
+
+    def take_gallery_image(self, index, gallery, name):
+        # Called by the "+" above the preview: the selected image of the gallery becomes the preview of the card.
+        # It is saved at once (it does not wait for "Save"). Returns the new preview html and the hidden "Send to" image.
+        item = self.page.items.get(name, {})
+        if not gallery or not item.get("filename"):
+            return self.get_card_html(name), "<div style='color:red;'>There is no image in the gallery.</div>", gr.update()
+
+        # The selected image, or the first / last one if the index does not fit
+        index = int(index)
+        if index < 0 or index >= len(gallery):
+            index = 0
+        image = infotext_utils.image_from_url_text(gallery[index])
+        geninfo, _ = images.read_info_from_image(image)
+
+        # The preview file lies next to the json file and has the same name
+        card_file = item["filename"]
+        target_dir = os.path.dirname(card_file)
+        safe_name = os.path.splitext(os.path.basename(card_file))[0]
+        new_path = save_preview_file(image, geninfo, target_dir, safe_name)
+
+        # Update the cached card, so that the dialog and the card show the new image
+        self.page.lister.update_file_entry(new_path)
+        item["local_preview"] = new_path
+        item["preview"] = self.page.find_preview(os.path.splitext(card_file)[0])
+
+        return self.get_card_html(name), "", image
 
     def save_prompt_user_metadata(self, name, desc, prompt, negative_prompt, notes):
         # Called by the Save button of the dialog: writes the changed fields into the json file of the card.
@@ -514,8 +557,20 @@ class PromptSaveUserMetadataEditor(UserMetadataEditor):
         self.page.items.pop(name, None)
 
     def setup_ui(self, gallery):
-        # Not needed here: the base class would add buttons that we do not use
-        pass
+        # The base class would add buttons that we do not use. Only the "+" above the preview is connected here.
+        # The JavaScript (_js) runs in the browser first: it replaces the first input with the index of the
+        # selected gallery image (the same as the "Replace preview" button of the base class).
+        self.edit_image_take.click(
+            fn=self.take_gallery_image,
+            _js=f"function(x, y, z){{ return [selected_gallery_index_id('{self.tabname}_gallery_container'), y, z]; }}",  # type: ignore
+            inputs=[self.edit_name_input, gallery, self.edit_name_input],
+            outputs=[self.html_preview, self.html_status, self.edit_image],
+        ).then(
+            # The card in the list shows the new image too
+            fn=None,
+            inputs=[],
+            _js=f"function(){{ document.getElementById('{self.refresh_button_id()}').click(); }}",  # type: ignore
+        )
 
     def show_dialog(self):
         # Shows the dialog and hides the delete question
@@ -525,8 +580,28 @@ class PromptSaveUserMetadataEditor(UserMetadataEditor):
         # Builds the edit dialog and connects the buttons.
         self.create_default_editor_elems()
 
-        self.edit_prompt = gr.TextArea(label="Prompt", lines=4)
-        self.edit_negative_prompt = gr.TextArea(label="Negative Prompt", lines=4)
+        # The label "Prompt" with a "+" behind it: the "+" copies the current prompt of the txt2img / img2img tab
+        # into the field below. The label is a separate element, because a label cannot hold a button.
+        with gr.Row(equal_height=True, elem_classes="prompt-save-label-row"):
+            gr.HTML("<b>Prompt</b>")
+            self.edit_prompt_take = gr.Button("+", size="sm", min_width=0, elem_classes="prompt-save-plus")
+        self.edit_prompt = gr.TextArea(show_label=False, lines=4)
+        self.edit_prompt_take.click(
+            fn=lambda current_prompt: current_prompt,
+            inputs=[prompt_components[f"{self.tabname}_prompt"]],
+            outputs=[self.edit_prompt],
+        )
+
+        # Same as above, for the negative prompt
+        with gr.Row(equal_height=True, elem_classes="prompt-save-label-row"):
+            gr.HTML("<b>Negative Prompt</b>")
+            self.edit_negative_prompt_take = gr.Button("+", size="sm", min_width=0, elem_classes="prompt-save-plus")
+        self.edit_negative_prompt = gr.TextArea(show_label=False, lines=4)
+        self.edit_negative_prompt_take.click(
+            fn=lambda current_prompt: current_prompt,
+            inputs=[prompt_components[f"{self.tabname}_neg_prompt"]],
+            outputs=[self.edit_negative_prompt],
+        )
         self.edit_notes = gr.TextArea(label="Notes", lines=4)
 
         self.create_default_buttons()
@@ -542,6 +617,7 @@ class PromptSaveUserMetadataEditor(UserMetadataEditor):
             self.edit_negative_prompt,
             self.edit_geninfo,
             self.edit_image,
+            self.html_status,
         ]
 
         # The "Edit metadata" button of a card: fill the dialog, then show it
@@ -851,6 +927,24 @@ def preview_extension():
     return ".jpg"
 
 
+def save_preview_file(image, geninfo, target_dir, safe_name):
+    # Writes the preview image of a card as <safe_name>.png / .jpg and returns the path of the new file.
+    # Format and JPEG quality come from the WebUI settings (the same function the gallery save button uses).
+    # Used by the "Save New Prompt" dialog and by the "+" button of the edit dialog.
+    new_ext = preview_extension()
+
+    # A preview in the other format would be found first and hide the new one: keep it as .bak
+    for ext in PREVIEW_EXTENSIONS:
+        old_preview = os.path.join(target_dir, f"{safe_name}{ext}")
+        if ext != new_ext and os.path.isfile(old_preview):
+            timestamp = time.strftime("%Y%m%d_%H%M%S")
+            os.replace(old_preview, os.path.join(target_dir, f"{safe_name}_old_{timestamp}{ext}.bak"))
+
+    new_path = os.path.join(target_dir, f"{safe_name}{new_ext}")
+    images.save_image_with_geninfo(image, geninfo or None, new_path)
+    return new_path
+
+
 def existing_preview_path(path_without_ext):
     # Returns the preview file of a card (.png or .jpg, whichever exists).
     # If there is none yet, the path in the currently set format is returned.
@@ -924,17 +1018,9 @@ def save_prompt(name, prompt, negative_prompt, description, notes, image, geninf
         with open(file_path, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=4, ensure_ascii=False)
 
-        # The preview is always replaced by the current image, with the generation info (EXIF / PNG info).
-        # Format and JPEG quality come from the WebUI settings (the same function the gallery save button uses)
+        # The preview is always replaced by the current image, with the generation info (EXIF / PNG info)
         if image is not None:
-            new_ext = preview_extension()
-            # A preview in the other format would be found first and hide the new one: keep it as .bak
-            for ext in PREVIEW_EXTENSIONS:
-                old_preview = os.path.join(target_dir, f"{safe_name}{ext}")
-                if ext != new_ext and os.path.isfile(old_preview):
-                    timestamp = time.strftime("%Y%m%d_%H%M%S")
-                    os.replace(old_preview, os.path.join(target_dir, f"{safe_name}_old_{timestamp}{ext}.bak"))
-            images.save_image_with_geninfo(image, geninfo or None, os.path.join(target_dir, f"{safe_name}{new_ext}"))
+            save_preview_file(image, geninfo, target_dir, safe_name)
 
         return f"<div style='color:green;'>Successfully saved prompt as {html.escape(shown_name)}</div>", hide_element(), True
     except Exception as e:
