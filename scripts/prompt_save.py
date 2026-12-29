@@ -121,6 +121,41 @@ def clean_name(text):
     return cleaned.strip()
 
 
+def is_valid_name(name):
+    # Checks a name from the dialogs, which may contain folders ("sub/name", with "/" as separator).
+    # Only letters, digits, spaces, "_" and "-" are allowed in every part; the name itself must not be empty.
+    parts = name.split("/")
+    for index, part in enumerate(parts):
+        part = part.strip()
+        is_last = index == len(parts) - 1
+        if clean_name(part) != part or (is_last and part == ""):
+            return False
+    return True
+
+
+def keep_as_backup(path, timestamp):
+    # Nothing is really deleted or overwritten: the file is renamed to <name>_old_<timestamp>.<ext>.bak,
+    # so it can be restored by hand.
+    base, ext = os.path.splitext(path)
+    os.replace(path, f"{base}_old_{timestamp}{ext}.bak")
+
+
+# The name of the card the question "overwrite?" was asked about the last time.
+# It is a dictionary (like dir_error), so that functions can change it without special keywords.
+asked_overwrite = {"name": ""}
+
+
+def overwrite_question(shown_name, overwrite):
+    # Called when a card with this name exists already. overwrite is True if "Yes" was clicked.
+    # Returns "" if the card may be replaced, otherwise the text of the question.
+    # "Yes" only counts for the name that was asked about: if the name field was changed
+    # while the question was open, the question is asked again with the new name.
+    if overwrite and asked_overwrite["name"] == shown_name:
+        return ""
+    asked_overwrite["name"] = shown_name
+    return f"<div style='color:orange;'>Card with name {html.escape(shown_name)} already exists, overwrite?</div>"
+
+
 def folder_below(text):
     # Returns the subfolder of the prompt folder that belongs to the text of the search box
     # (e.g. "Blasian\" or free text like "linux penguin"), as a path with "/" as separator.
@@ -156,7 +191,7 @@ def folder_below(text):
 
 def existing_prompt_names():
     # Names of all prompts (without ".json") in the prompt folder and its subfolders, e.g. "name" or "sub/name".
-    # They are offered in the name dropdown of the "Save New Prompt" dialog.
+    # They are offered in the name dropdown of the "Save New Prompt" dialog and of the edit dialog.
     prompts_dir = get_prompts_dir()
     if prompts_dir is None:
         return []
@@ -282,6 +317,11 @@ def build_notes(tab_values):
     return merge_note_lines("\n".join(lines))
 
 
+def build_notes_from_fields(*tab_values):
+    # Used by the "+" of the notes: gradio passes every field as its own value, build_notes wants them as one list
+    return build_notes(tab_values)
+
+
 def fill_add_dialog(prompt, negative_prompt, gallery_images, index, generation_info, search_text, *tab_values):
     # Opens the "Save New Prompt" dialog and pre-fills it with the values of the current tab.
     # The returned values go to the outputs of btn_open_add_prompt in create_ui(), in the same order.
@@ -366,7 +406,10 @@ class PromptSaveUserMetadataEditor(UserMetadataEditor):
         # Same layout as in the base class; the only difference is the css class of the table (see style.css)
         with gr.Row():
             with gr.Column(scale=2):
-                self.edit_name = gr.HTML(elem_classes="extra-network-name")
+                # The name of the card, the same kind of field as in the "Save New Prompt" dialog.
+                # A changed name renames the card when "Save" is clicked.
+                self.edit_name = gr.Dropdown(label="Name", choices=[], value=None, allow_custom_value=True,
+                                             info="Type a new name to rename the card. Use folder/name to move it into a folder (created if new)")
                 self.edit_description = gr.Textbox(label="Description", lines=1, max_lines=4)
                 self.html_filedata = gr.HTML(elem_classes="prompt-save-filedata")
 
@@ -409,7 +452,14 @@ class PromptSaveUserMetadataEditor(UserMetadataEditor):
     def get_metadata_table(self, name):
         # The table with file infos. The base class lists Filename, File size, Hash and Modified.
         # Here "Filename" shows only the file name (without subfolders) and "File size" is replaced by "Folder path".
-        card_file = self.page.items.get(name, {}).get("filename")
+        # Below "Filename" there is an extra line with the file name of the preview image.
+        item = self.page.items.get(name, {})
+        card_file = item.get("filename")
+
+        # "local_preview" is also set if there is no image yet, so check that the file really exists
+        image_name = "No preview image"
+        if os.path.isfile(item.get("local_preview", "")):
+            image_name = os.path.basename(item["local_preview"])
 
         table = []
         for label, value in super().get_metadata_table(name):
@@ -417,6 +467,7 @@ class PromptSaveUserMetadataEditor(UserMetadataEditor):
                 table.append(("Folder path: ", get_relative_prompts_dir(card_file)))
             elif label.strip() == "Filename:" and card_file:
                 table.append((label, os.path.basename(card_file)))
+                table.append(("Filename image: ", image_name))
             else:
                 table.append((label, value))
         return table
@@ -425,6 +476,8 @@ class PromptSaveUserMetadataEditor(UserMetadataEditor):
         # Fills the dialog when it opens. The returned values go to viewed_components in create_editor().
         user_metadata = self.get_user_metadata(name)
         values = list(super().put_values_into_components(name))
+        # The first value of the base class is the name as html: the name field needs the plain name
+        values[0] = gr.update(choices=existing_prompt_names(), value=name)
 
         # Source for the "Send to" buttons: always the prompt and negative prompt of the card
         geninfo = f"{user_metadata.get('prompt', '')}\nNegative prompt: {user_metadata.get('negative_prompt', '')}"
@@ -447,10 +500,12 @@ class PromptSaveUserMetadataEditor(UserMetadataEditor):
 
     def take_gallery_image(self, index, gallery, name):
         # Called by the "+" above the preview: the selected image of the gallery becomes the preview of the card.
-        # It is saved at once (it does not wait for "Save"). Returns the new preview html and the hidden "Send to" image.
+        # It is saved at once (it does not wait for "Save").
+        # Returns the new preview html, a status message, the hidden "Send to" image and the new file table.
         item = self.page.items.get(name, {})
         if not gallery or not item.get("filename"):
-            return self.get_card_html(name), "<div style='color:red;'>There is no image in the gallery.</div>", gr.update()
+            message = "<div style='color:red;'>There is no image in the gallery.</div>"
+            return self.get_card_html(name), message, gr.update(), gr.update()
 
         # The selected image, or the first / last one if the index does not fit
         index = int(index)
@@ -470,7 +525,10 @@ class PromptSaveUserMetadataEditor(UserMetadataEditor):
         item["local_preview"] = new_path
         item["preview"] = self.page.find_preview(os.path.splitext(card_file)[0])
 
-        return self.get_card_html(name), "", image
+        # The table shows the file name of the image, which may be new now (the third value of the base class)
+        table = super().put_values_into_components(name)[2]
+
+        return self.get_card_html(name), "", image, table
 
     def save_prompt_user_metadata(self, name, desc, prompt, negative_prompt, notes):
         # Called by the Save button of the dialog: writes the changed fields into the json file of the card.
@@ -489,6 +547,79 @@ class PromptSaveUserMetadataEditor(UserMetadataEditor):
             item["prompt"] = quote_js(prompt)
             item["negative_prompt"] = quote_js(negative_prompt)
 
+    def save_card(self, name, new_name, desc, prompt, negative_prompt, notes, overwrite=False):
+        # Called by the Save button: saves the fields and renames the card if the name field was changed.
+        # name is the name the card had when the dialog was opened, new_name is the text of the name field.
+        # Returns (status html, update for the overwrite question, True if it was saved).
+        item = self.page.items.get(name)
+        if item is None or not os.path.isfile(item["filename"]):
+            return "<div style='color:red;'>This card does not exist anymore, please refresh the list.</div>", hide_element(), False
+
+        # Name not changed: only the fields are written. No name check here, so that cards
+        # with other characters in their file name (created by hand) can still be edited.
+        new_name = (new_name or "").replace("\\", "/").strip()
+        if new_name == name:
+            self.save_prompt_user_metadata(name, desc, prompt, negative_prompt, notes)
+            return "", hide_element(), True
+
+        if not is_valid_name(new_name):
+            return "<div style='color:red;'>invalid prompt name</div>", hide_element(), False
+
+        prompts_dir = get_prompts_dir()
+        if prompts_dir is None:
+            return f"<div style='color:red;'>{html.escape(dir_error['text'])}</div>", hide_element(), False
+
+        # Split "sub/name" into the folder and the name. Without a folder the card goes into the prompt folder itself.
+        folder = ""
+        short_name = new_name
+        if "/" in new_name:
+            folder, short_name = new_name.rsplit("/", 1)
+        short_name = short_name.strip()
+        relative_folder = folder_below(folder)
+
+        old_file = item["filename"]
+        new_file = os.path.normpath(os.path.join(prompts_dir, relative_folder, f"{short_name}.json"))
+        # On Windows "name" and "Name" are the same file: that is not "another card"
+        same_file = os.path.normcase(new_file) == os.path.normcase(old_file)
+
+        # Another card has this name: ask first (the "Yes" button saves again with overwrite=True)
+        if os.path.exists(new_file) and not same_file:
+            shown_name = f"{relative_folder}/{short_name}" if relative_folder else short_name
+            question = overwrite_question(shown_name, overwrite)
+            if question:
+                return question, show_element(), False
+
+        try:
+            os.makedirs(os.path.dirname(new_file), exist_ok=True)
+            # First write the fields into the old file, then move the files to the new name
+            self.get_user_metadata(name)["name"] = short_name
+            self.save_prompt_user_metadata(name, desc, prompt, negative_prompt, notes)
+            move_card_files(old_file, new_file)
+        except OSError as e:
+            return f"<div style='color:red;'>Failed to save prompt: {html.escape(str(e))}</div>", hide_element(), False
+
+        return "", hide_element(), True
+
+    def save_card_overwrite(self, name, new_name, desc, prompt, negative_prompt, notes):
+        # Like save_card, but replaces the other card (the "Yes" button of the overwrite question).
+        return self.save_card(name, new_name, desc, prompt, negative_prompt, notes, overwrite=True)
+
+    def connect_edit_save_button(self, button, save_function):
+        # Runs save_function when the button is clicked. Only if the card was really saved,
+        # the dialog is closed and the list of cards is refreshed (a renamed card gets its new name there).
+        button.click(
+            fn=save_function,
+            inputs=[
+                self.edit_name_input, self.edit_name, self.edit_description,
+                self.edit_prompt, self.edit_negative_prompt, self.edit_notes,
+            ],
+            outputs=[self.html_status, self.rename_confirm, self.edit_saved],
+        ).then(
+            fn=None,
+            inputs=[self.edit_saved],
+            _js=f"function(saved){{ if (saved) {{ closePopup(); document.getElementById('{self.refresh_button_id()}').click(); }} }}",  # type: ignore
+        )
+
     def create_default_buttons(self):
         # Buttons of the dialog: Cancel, Save, Send to txt2img / img2img and Delete.
         with gr.Row(elem_classes="edit-user-metadata-buttons"):
@@ -505,6 +636,11 @@ class PromptSaveUserMetadataEditor(UserMetadataEditor):
             self.button_delete_yes = gr.Button("Yes", variant="stop")
 
         self.html_status = gr.HTML(elem_classes="edit-user-metadata-status")
+        # The buttons for the question "overwrite?" (the question itself is shown in html_status)
+        with gr.Row(visible=False) as self.rename_confirm:
+            self.button_overwrite_no = gr.Button("No")
+            self.button_overwrite_yes = gr.Button("Yes", variant="stop")
+        self.edit_saved = gr.Checkbox(visible=False)  # hidden: True after a successful save
         self.edit_geninfo = gr.Textbox(visible=False)  # hidden: text for the "Send to" buttons
         self.edit_image = gr.Image(type="pil", visible=False)  # hidden: image for the "Send to" buttons
 
@@ -518,8 +654,7 @@ class PromptSaveUserMetadataEditor(UserMetadataEditor):
 
         for path in (item.get("filename"), item.get("local_preview")):
             if path and os.path.isfile(path):
-                base, ext = os.path.splitext(path)
-                os.replace(path, f"{base}_old_{timestamp}{ext}.bak")
+                keep_as_backup(path, timestamp)
                 try:
                     self.page.lister.update_file_entry(path)
                 except Exception:
@@ -535,7 +670,7 @@ class PromptSaveUserMetadataEditor(UserMetadataEditor):
             fn=self.take_gallery_image,
             _js=f"function(x, y, z){{ return [selected_gallery_index_id('{self.tabname}_gallery_container'), y, z]; }}",  # type: ignore
             inputs=[self.edit_name_input, gallery, self.edit_name_input],
-            outputs=[self.html_preview, self.html_status, self.edit_image],
+            outputs=[self.html_preview, self.html_status, self.edit_image, self.html_filedata],
         ).then(
             # The card in the list shows the new image too
             fn=None,
@@ -544,8 +679,8 @@ class PromptSaveUserMetadataEditor(UserMetadataEditor):
         )
 
     def show_dialog(self):
-        # Shows the dialog and hides the delete question
-        return show_element(), hide_element()
+        # Shows the dialog and hides the delete and overwrite questions
+        return show_element(), hide_element(), hide_element()
 
     def create_editor(self):
         # Builds the edit dialog and connects the buttons.
@@ -573,7 +708,17 @@ class PromptSaveUserMetadataEditor(UserMetadataEditor):
             inputs=[prompt_components[f"{self.tabname}_neg_prompt"]],
             outputs=[self.edit_negative_prompt],
         )
-        self.edit_notes = gr.TextArea(label="Notes", lines=4)
+        # Same for the notes: the "+" builds them again from the current settings of the tab and the header,
+        # like they are pre-filled in the "Save New Prompt" dialog. The old notes text is replaced.
+        with gr.Row(equal_height=True, elem_classes="prompt-save-label-row"):
+            gr.HTML("<b>Notes</b>")
+            self.edit_notes_take = gr.Button("+", size="sm", min_width=0, elem_classes="prompt-save-plus")
+        self.edit_notes = gr.TextArea(show_label=False, lines=4)
+        self.edit_notes_take.click(
+            fn=build_notes_from_fields,
+            inputs=[prompt_components[f"{self.tabname}_{key}"] for key, label in TAB_SETTINGS],
+            outputs=[self.edit_notes],
+        )
 
         self.create_default_buttons()
 
@@ -599,15 +744,13 @@ class PromptSaveUserMetadataEditor(UserMetadataEditor):
         ).then(
             fn=self.show_dialog,
             inputs=[],
-            outputs=[self.box, self.delete_confirm],  # type: ignore
+            outputs=[self.box, self.delete_confirm, self.rename_confirm],  # type: ignore
         )
 
-        # Save: writes the fields, closes the dialog and refreshes the card
-        self.setup_save_handler(
-            self.button_save,
-            self.save_prompt_user_metadata,
-            [self.edit_description, self.edit_prompt, self.edit_negative_prompt, self.edit_notes],
-        )
+        # Save: writes the fields (and renames the card), closes the dialog and refreshes the cards
+        self.connect_edit_save_button(self.button_save, self.save_card)
+        self.connect_edit_save_button(self.button_overwrite_yes, self.save_card_overwrite)
+        self.button_overwrite_no.click(fn=self.hide_overwrite_question, outputs=[self.rename_confirm, self.html_status])
 
         # Send to txt2img / img2img: same mechanism as the buttons below the gallery (text -> fields)
         self.connect_send_button(self.button_send_txt2img, "txt2img")
@@ -925,6 +1068,25 @@ def existing_preview_path(path_without_ext):
     return path_without_ext + preview_extension()
 
 
+def move_card_files(old_file, new_file):
+    # Renames all files of a card (json and preview image) from old_file to new_file (both are json paths).
+    # Files that already exist under the new name are kept as .bak.
+    old_base = os.path.splitext(old_file)[0]
+    new_base = os.path.splitext(new_file)[0]
+    extensions = (".json",) + PREVIEW_EXTENSIONS
+
+    # Only the upper/lower case changed: the "existing" files are our own, so no backup then
+    if os.path.normcase(old_base) != os.path.normcase(new_base):
+        timestamp = time.strftime("%Y%m%d_%H%M%S")
+        for ext in extensions:
+            if os.path.isfile(new_base + ext):
+                keep_as_backup(new_base + ext, timestamp)
+
+    for ext in extensions:
+        if os.path.isfile(old_base + ext):
+            os.replace(old_base + ext, new_base + ext)
+
+
 def save_prompt(name, prompt, negative_prompt, description, notes, image, geninfo, folder, overwrite=False):
     # Saves a prompt as <folder>/<name>.json (+ <name>.png or <name>.jpg as preview).
     # Returns (status html, update for the overwrite question, True if it was saved).
@@ -936,12 +1098,8 @@ def save_prompt(name, prompt, negative_prompt, description, notes, image, geninf
 
     # Only letters, digits, spaces, "_" and "-" are allowed in every part (folders and name).
     # Anything else is refused.
-    parts = name.split("/")
-    for index, part in enumerate(parts):
-        part = part.strip()
-        is_last = index == len(parts) - 1
-        if clean_name(part) != part or (is_last and part == ""):
-            return "<div style='color:red;'>invalid prompt name</div>", hide_element(), False
+    if not is_valid_name(name):
+        return "<div style='color:red;'>invalid prompt name</div>", hide_element(), False
 
     if "/" in name:
         folder, name = name.rsplit("/", 1)
@@ -966,9 +1124,10 @@ def save_prompt(name, prompt, negative_prompt, description, notes, image, geninf
     file_path = os.path.join(target_dir, f"{safe_name}.json")
 
     # The card exists already: ask first (the "Yes" button calls this function again with overwrite=True)
-    if os.path.exists(file_path) and not overwrite:
-        message = f"<div style='color:orange;'>Card with name {html.escape(shown_name)} already exists, overwrite?</div>"
-        return message, show_element(), False
+    if os.path.exists(file_path):
+        question = overwrite_question(shown_name, overwrite)
+        if question:
+            return question, show_element(), False
 
     data = {
         "name": name,

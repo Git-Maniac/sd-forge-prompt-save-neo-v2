@@ -16,11 +16,13 @@ Tired of juggling text files or relying on external tools to store your best pro
 
 ## 🌟 Features
 
-- **Native Extra Networks Integration**: Adds a brand-new **Prompts** tab directly to the Extra Networks pane.
-- **Visual Prompt Cards**: Assign cover images to your prompts, creating an elegant visual gallery of your favorite styles and concepts.
-- **One-Click Application**: Click any prompt card to instantly append its positive and negative formulas directly to your generation textboxes.
-- **In-App Editing**: Hover over any saved prompt card and click the **Edit (Pencil)** icon to bring up a metadata editor overlay. Easily tweak positive/negative texts, add notes, or replace cover images without leaving the WebUI.
-- **Integrated Add Prompt UI**: Click the **"+" button** inside the Extra Networks Prompts tab to quickly save a new prompt, assign a cover image, and set its name—all without leaving your workflow.
+- **Native Extra Networks Integration**: Adds a **Prompts** tab to the Extra Networks pane.
+- **Visual Prompt Cards**: Every prompt is a card with a preview image. Hover over a card to see the generation data (EXIF / PNG info) of its image.
+- **Folders**: Organize your prompts in subfolders of the prompt folder.
+- **Save from the current tab**: The **"+" button** opens a dialog that is pre-filled with your prompts, settings and the selected gallery image.
+- **In-App Editing**: Click a card to edit, rename, move or delete it.
+- **Send to txt2img / img2img**: Load the prompts of a card with one click.
+- **Nothing gets lost by overwriting or deleting**: Replaced and deleted cards are kept as `.bak` files.
 
 ## 📦 Installation
 
@@ -38,31 +40,43 @@ Tired of juggling text files or relying on external tools to store your best pro
 
 ### Saving a New Prompt
 
-1. Open the **Extra Networks** pane (the icon under the "Generate" button).
-2. Click on the **Prompts** tab.
-3. Click the **"+" (Add) button** located right next to the refresh button.
-4. A popup will appear. Fill out the **Name**, **Positive Prompt**, **Negative Prompt**, **Description**, and upload a **Preview Image**.
-5. Click **Save Prompt**. The popup will close and the tab will automatically refresh to show your new prompt card!
+1. Open the **Extra Networks** pane and click on the **Prompts** tab.
+2. Click the **"+" button** next to the refresh button.
+3. The dialog is pre-filled from the current tab:
+   - **Prompt** and **Negative Prompt**
+   - **Notes**: checkpoint, UI preset, VAE / text encoder, sampler, steps, size, CFG scale, seed and more
+   - **Preview Image**: the selected gallery image (or the first one)
+   - **Name**: starts with the folder that is shown in the search box
+4. Type a **Name** (`folder/name` saves into a folder, which is created if needed) or pick an existing one.
+5. Click **Save**. If the name already exists, you are asked before it is overwritten.
 
-### Applying a Saved Prompt
+### Using a Saved Prompt
 
-1. Below the "Generate" button, open the **Extra Networks** pane.
-2. Click on the **Prompts** tab. (If you don't see your newly saved prompt, click the **Refresh** button).
-3. Click on the visual card of your saved prompt.
-4. The positive and negative prompt data will be seamlessly appended to your current generation setup!
+1. Click on the card to open its dialog.
+2. Click **Send to txt2img** or **Send to img2img**. For img2img, the preview image is sent along.
 
-### Editing an Existing Prompt
+### Editing a Prompt
 
-1. Open the **Prompts** tab within Extra Networks.
-2. Hover your mouse over the prompt you wish to edit and click the **Pencil icon** (Edit metadata).
-3. An overlay will appear. Here, you can edit the **Description**, **Notes**, **Positive Prompt**, and **Negative Prompt**.
-4. Click **Save**. Your changes are instantly written to the underlying configuration file.
+Click on a card (or on its **Edit metadata** icon) to open its dialog.
+
+- **Name**: a new name renames the card, `folder/name` moves it into a folder. If another card has this name, you are asked before it is overwritten.
+- **Description**, **Prompt**, **Negative Prompt** and **Notes** can be edited. Click **Save** to write the changes.
+- The **"+" next to Prompt / Negative Prompt** takes the current text of the txt2img / img2img tab.
+- The **"+" next to Notes** builds the notes again from the current settings. The old notes text is replaced.
+- The **"+" above the image** makes the selected gallery image the new preview. This is saved **immediately**, without **Save**.
+- Click on the image to view it in full screen.
+- The table shows the file name, the file name of the image and the folder of the card.
+- **Delete** removes the card (after a question).
+
+> Note: **Save** with an unchanged name writes directly into the `.json` file, no backup is made.
 
 ## 📂 File Structure
 
-Saved prompts are cleanly stored in `models/saved_prompts/` inside your WebUI data path. 
-- `<prompt_name>.json`: Contains the prompt metadata (positive, negative, description, notes).
-- `<prompt_name>.png`: The cover image used for the Extra Networks card.
+By default, prompts are stored in the `saved_prompts` folder of the extension. You can change this with **Settings > Save prompt > Prompt dir**. The folder button next to the search box opens it.
+
+- `<prompt_name>.json`: the data of the card (name, prompt, negative prompt, description, notes)
+- `<prompt_name>.jpg` or `.png`: the preview image, in the format of the WebUI setting **Image Format**
+- `<prompt_name>_old_<timestamp>.*.bak`: replaced or deleted files, can be restored by hand
 
 ## 📄 License
 
