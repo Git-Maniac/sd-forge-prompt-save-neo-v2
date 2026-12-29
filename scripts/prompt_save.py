@@ -410,7 +410,11 @@ class PromptSaveUserMetadataEditor(UserMetadataEditor):
                 # A changed name renames the card when "Save" is clicked.
                 self.edit_name = gr.Dropdown(label="Name", choices=[], value=None, allow_custom_value=True,
                                              info="Type a new name to rename the card. Use folder/name to move it into a folder (created if new)")
+                # The name belongs to one card, so the WebUI must not save it as a UI default (ui-config.json)
+                self.edit_name.do_not_save_to_config = True  # type: ignore
                 self.edit_description = gr.Textbox(label="Description", lines=1, max_lines=4)
+                # Same reason as for the name. (The other text fields are gr.TextArea, the WebUI does not save those)
+                self.edit_description.do_not_save_to_config = True  # type: ignore
                 self.html_filedata = gr.HTML(elem_classes="prompt-save-filedata")
 
                 self.create_extra_default_items_in_left_column()
@@ -796,7 +800,10 @@ class PromptSaveUserMetadataEditor(UserMetadataEditor):
             self.add_box = add_box
             gr.HTML("<h2>Save New Prompt</h2>")
             # Dropdown with the existing names; allow_custom_value lets the user type a new name
-            self.add_name = gr.Dropdown(label="Name", choices=[], value=None, allow_custom_value=True,                                        info="Pick an existing name (to overwrite) or type a new one. Use folder/name to save into a folder (created if new)")
+            self.add_name = gr.Dropdown(label="Name", choices=[], value=None, allow_custom_value=True,
+                                        info="Pick an existing name (to overwrite) or type a new one. Use folder/name to save into a folder (created if new)")
+            # Same as for edit_name: not a UI default. Both fields have the key "<tab>/Name", so both need this
+            self.add_name.do_not_save_to_config = True  # type: ignore
             self.add_description = gr.TextArea(label="Description", lines=2)
             self.add_prompt = gr.TextArea(label="Prompt", lines=4)
             self.add_negative_prompt = gr.TextArea(label="Negative Prompt", lines=4)
