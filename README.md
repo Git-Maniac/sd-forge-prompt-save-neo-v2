@@ -26,15 +26,13 @@ Tired of juggling text files or relying on external tools to store your best pro
 
 ## 📦 Installation
 
-1. Navigate to the `extensions` directory in your WebUI folder:
-   ```bash
-   cd extensions
+1. Open Forge Neo
+2. Go to Extensions → Install from URL
+3. Paste:
    ```
-2. Clone this repository (or copy the extension folder if downloading manually):
-   ```bash
-   git clone https://github.com/Git-Maniac/sd-forge-prompt-save-neo-v2.git
+   https://github.com/Git-Maniac/sd-forge-prompt-save-neo-v2
    ```
-3. Restart the WebUI completely, or click **Reload UI** from the settings.
+4. Click Install and reload the WebUI
 
 ## 🚀 Usage
 
